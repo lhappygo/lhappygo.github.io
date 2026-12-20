@@ -1,0 +1,750 @@
+<!DOCTYPE html><html lang="zh-Hans" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>Spring Cloud简略概述（一） | happygo's blog</title><meta name="author" content="happygo"><meta name="copyright" content="happygo"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="Spring Cloud的服务发现框架-Eureka 服务发现：相当于中介，整个过程中三个角色：服务提供者（出租房屋）、服务消耗者（租客）、服务中介（房屋中介） 服务提供者(eureka client)： 提供一些自己能够执行的一些服务给外界。 服务消费者(eureka client)： 使用服务的用户 服务中介(eureka server)：服务提供者和消费者之间的桥梁，服务提供者可以把自己注册">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Spring Cloud简略概述（一）">
+<meta property="og:url" content="http://lhappygo.github.io/2018/12/08/microservice/index.html">
+<meta property="og:site_name" content="happygo&#39;s blog">
+<meta property="og:description" content="Spring Cloud的服务发现框架-Eureka 服务发现：相当于中介，整个过程中三个角色：服务提供者（出租房屋）、服务消耗者（租客）、服务中介（房屋中介） 服务提供者(eureka client)： 提供一些自己能够执行的一些服务给外界。 服务消费者(eureka client)： 使用服务的用户 服务中介(eureka server)：服务提供者和消费者之间的桥梁，服务提供者可以把自己注册">
+<meta property="og:locale">
+<meta property="og:image" content="http://lhappygo.github.io/img/covers/cover-1.jpg">
+<meta property="article:published_time" content="2018-12-08T09:15:29.000Z">
+<meta property="article:modified_time" content="2025-06-09T08:49:29.000Z">
+<meta property="article:author" content="happygo">
+<meta property="article:tag" content="微服务">
+<meta property="article:tag" content="SpringCloud">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://lhappygo.github.io/img/covers/cover-1.jpg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Spring Cloud简略概述（一）",
+  "url": "http://lhappygo.github.io/2018/12/08/microservice/",
+  "image": "http://lhappygo.github.io/img/covers/cover-1.jpg",
+  "datePublished": "2018-12-08T09:15:29.000Z",
+  "dateModified": "2025-06-09T08:49:29.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "happygo",
+      "url": "http://lhappygo.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="http://lhappygo.github.io/2018/12/08/microservice/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.7.3"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        try {
+          const data = { value }
+
+          if (ttl != null) {
+            data.expiry = Date.now() + ttl * 86400000
+          }
+
+          localStorage.setItem(key, JSON.stringify(data))
+        } catch (e) {
+          console.error(e)
+        }
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.xml","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":400,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.1/dist/infinitegrid.min.js',
+    buttonText: '加载更多',
+    errorText: '画廊加载失败'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: true,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'Spring Cloud简略概述（一）',
+  isHighlightShrink: false,
+  isToc: false,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"><link rel="alternate" href="/atom.xml" title="happygo's blog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/avatar.jpg" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">72</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">89</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">50</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-list"></i><span> 娱乐</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/photos/"><i class="fa-fw fas fa-images"></i><span> 照片</span></a></li><li><a class="site-page child" href="/messageboard/"><i class="fa-fw fas fa-comment-dots"></i><span> 留言板</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fas fa-link"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/img/covers/cover-1.jpg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">happygo's blog</span></a><a class="nav-page-title" href="/"><span class="site-name">Spring Cloud简略概述（一）</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-list"></i><span> 娱乐</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/photos/"><i class="fa-fw fas fa-images"></i><span> 照片</span></a></li><li><a class="site-page child" href="/messageboard/"><i class="fa-fw fas fa-comment-dots"></i><span> 留言板</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fas fa-link"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">Spring Cloud简略概述（一）</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2018-12-08T09:15:29.000Z" title="发表于 2018-12-08 17:15:29">2018-12-08</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2025-06-09T08:49:29.000Z" title="更新于 2025-06-09 16:49:29">2025-06-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E5%BE%AE%E6%9C%8D%E5%8A%A1/">微服务</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><p>Spring Cloud的服务发现框架-Eureka</p>
+<p><strong>服务发现：</strong>相当于中介，整个过程中三个角色：服务提供者（出租房屋）、服务消耗者（租客）、服务中介（房屋中介）</p>
+<p><strong>服务提供者(eureka client)：</strong> 提供一些自己能够执行的一些服务给外界。</p>
+<p><strong>服务消费者(eureka client)：</strong> 使用服务的用户</p>
+<p><strong>服务中介(eureka server)：</strong><br>服务提供者和消费者之间的桥梁，服务提供者可以把自己注册到注册中心，消费者可在注册中心找注册的服务提供者。</p>
+<p><strong>服务注册Register：</strong></p>
+<p>当Eureka客户端向Eureka Server注册时，它提供自身的元数据，如IP地址、端口、运行状态指示符URL,主页等。<br>例如：<br>房东（提供者Eureka Provider)在中介（服务器Eureka Server)登记房屋的信息，比如面积、价格、地段等（元数据DataMeta)。</p>
+<p><strong>服务续约（Renew)</strong></p>
+<p>Eureka client 会每隔30秒（默认情况下)发送一次心跳来续约。通过续约来告知注册中心（Eureka Server）该Eureka Client还存在，没有挂掉。正常情况下，如果注册中心(Eureka Server)在90秒没收到Eureka Client的续约，他将会实例从其注册表中删除。</p>
+<p>（房东（eureka provider)定期告诉中介（eureka server)我的房子还租（续约），中介（服务器eureka server)收到之后继续保留房屋的信息。</p>
+<p><strong>获取注册列表信息Fetch Registries:</strong></p>
+<ul>
+<li><p>Eureka客户端从注册中心(Eureka Server)获取注册表信息，并将其缓存在本地。</p>
+</li>
+<li><p>客户端会使用该信息查找其他服务，从而进行远程调用。</p>
+</li>
+<li><p>该注册列表信息定期（30s）更新一次。每次返回注册列表信息可能与Eureka client的缓存信息不通，Eureka client 自动处理。</p>
+</li>
+<li><p>如果由于某种原因导致注册列表信息不能及时匹配。Eureka客户端会重新获取整个注册表信息。</p>
+</li>
+<li><p>Eureka服务器缓存注册列表信息，整个注册表以及每个应用程序的信息进行了压缩，压缩内容和没压缩的内容完全相同。</p>
+</li>
+<li><p>Eureka客户端和Eureka服务器可以使用JSON/XML格式进行通讯。默认情况下Eureka客户端使用压缩JSON格式来获取注册列表的信息。</p>
+</li>
+</ul>
+<p><strong>服务下线Cancel:</strong></p>
+<p>Eureka客户端在程序关闭时向Eureka服务器发送取消请求。发送请求后，该客户端实例信息将从服务器的实例注册表中删除。该下线请求不会自动完成，它需要调用以下内容：DiscoveryManager.getInstance().shutdownComponent();</p>
+<p><strong>服务剔除Eviction:</strong></p>
+<p>eureka客户端连续90s(3个续约周期）没有向eureka服务器发送服务续约（心跳），eureka服务器会将该服务器实例从注册中心服务剔除。</p>
+<p><strong>Eureka高可用</strong></p>
+<p>eureka具有高可用，任时服务消费者都能正常获取服务列表，但不保证数据强一致性，消费者可能拿到过期的服务列表。保留可用及过期数据总比丢掉可用性好。</p>
+<p><strong>eureka数据同步方式</strong><br> 分布式系统的数据在多节点之间的数据同步方式有两种：</p>
+<ul>
+<li>主从复制</li>
+</ul>
+<ul>
+<li>对等复制</li>
+</ul>
+<p><strong>负载均衡Ribbon</strong></p>
+<p>RestTemplate是什么</p>
+<p>RestTemplate是Spring提供的一个访问Http服务的客户端类，微服务之间调用使用的RestTemplate。<br>消费者B调用提供者A所提供的服务，代码如下</p>
+<pre><code>@Autowired
+private RestTemplate restTemplate;
+// 这里是提供者A的ip地址，但是如果使用了 Eureka 那么就应该是提供者A的名称
+private static final String SERVICE_PROVIDER_A = &quot;http://localhost:8081&quot;;
+
+@PostMapping(&quot;/judge&quot;)
+public boolean judge(@RequestBody Request request) &#123;
+String url = SERVICE_PROVIDER_A + &quot;/service1&quot;;
+return restTemplate.postForObject(url, request, Boolean.class);
+&#125;
+</code></pre><p>Eureka框架中的注册、续约等，底层都使用的RestTemplate。</p>
+<p><strong>使用Ribbon</strong></p>
+<blockquote>
+<p>Ribbon是Netflix公司开源负载均衡项目，是一个客户端、进程内负载均衡器，运行在消费端。</p>
+</blockquote>
+<p>一个秒杀系统，为了系统高可用，将系统做成集群，消费者就可有多个秒杀系统调用途径。</p>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0001.png" alt="Alt text"></p>
+<p>这时无均衡操作，对秒杀系统1大量调用，另两个基本不请求，将导致秒杀系统1崩溃，另两个无用，集群无意义。</p>
+<p>此时Ribbon出现，它是<strong>运行在消费者端的负载均衡器</strong>。</p>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0002.png" alt="Alt text"></p>
+<blockquote>
+<p>其实就是Consumer端获取到了所有的服务列表后，在其内部使用的负载均衡算法对多个系统调用。</p>
+</blockquote>
+<p>Nginx/Ribbon对比</p>
+<p>Nginx<br>  一种集中式的负载均衡器，将所有请求集中起来，然后进行负载均衡</p>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0003.png" alt="Alt text"></p>
+<blockquote>
+<p>nginx接收了所有的请求进行负载均衡，Ribbon在消费端进行负载均衡</p>
+</blockquote>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0004.png" alt="Alt text"></p>
+<blockquote>
+<p>关注Request的位置，在Nginx中请求是先进入负载均衡器，而Ribbon中是现在客户端进行负载均衡才进行请求的。</p>
+</blockquote>
+<p><strong>Ribbon的几种负载均衡算法</strong></p>
+<blockquote>
+<p>nginx使用的是轮询和加权轮询算法。</p>
+</blockquote>
+<p><strong>Ribbon使用的是负载均衡调度算法。</strong>（默认RoundRobinRule 轮询策略。）</p>
+<ul>
+<li><p>RoundRobinRule:轮询策略。Ribbon默认采用的策略。经过一轮轮询没找到可用的provider，最多轮询10轮。若最终没找到，则返回null</p>
+</li>
+<li><p>RandomRule:随机策略，从所有可用的provider中随机选择一个</p>
+</li>
+<li><p>RetryRule：重试策略。先RoundRobinRule/轮询策略获取provider服务提供方，获取失败则在指定时限内重试。默认时限500ms。</p>
+</li>
+</ul>
+<blockquote>
+<p>默认是轮询算法，且可能换默认负载均衡算法，配置文件中</p>
+</blockquote>
+<pre><code>providerName:
+    ribbon:
+        NFLoadBalanceRuleClassName: com.netflix.loadbalance.RandomRule
+</code></pre><blockquote>
+<p>也可自定义负载均衡算法，需时限IRule接口，然后修改配置文件或自定义Java Config类。</p>
+</blockquote>
+<p><strong>Open Feign</strong></p>
+<p>每次调用RestTemplate的Api太麻烦，能否像调用原来代码一样进行各个服务间的调用，可使用映射，类似域名与IP的映射。可将调用的服务代码映射到消费端。</p>
+<blockquote>
+<p>OpenFeign 也是运行在消费端的，使用Ribbon进行负载均衡，所以OpenFeign内置了Ribbon。</p>
+</blockquote>
+<p>导入OpenFeign可更方便书写客户端代码</p>
+<pre><code>// 使用 @FeignClient 注解来指定提供者的名字
+@FeignClient(value = &quot;eureka-client-provider&quot;)
+public interface TestClient &#123;
+        // 这里一定要注意需要使用的是提供者那端的请求相对路径，这里就相当于映射了
+     @RequestMapping(value = &quot;/provider/xxx&quot;,method = RequestMethod.POST)
+     CommonResponse&lt;List&lt;Plan&gt;&gt; getPlans(@RequestBody planGetRequest request);
+&#125;
+</code></pre><p>可以在Controller中像调用Service层一样调用它</p>
+<pre><code>@RestController
+public class TestController &#123;
+     // 这里就相当于原来自动注入的 Service
+     @Autowired
+     private TestClient testClient;
+     // controller 调用 service 层代码
+     @RequestMapping(value = &quot;/test&quot;, method = RequestMethod.POST)
+     public CommonResponse&lt;List&lt;Plan&gt;&gt; get(@RequestBody planGetRequest request) &#123;
+         return testClient.getPlans(request);
+  &#125;
+&#125;
+</code></pre><p><strong>Hystrix熔断与降级</strong></p>
+<p>Hystrix是一个熔断、降级的库，可提高这个系统弹性。</p>
+<p>例如：服务A调用了服务B，服务B调用了服务C，但是某些原因，服务C顶不住乐，这时大量请求会在服务C端积压阻塞。</p>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0005.png" alt="Alt text"></p>
+<p>此时服务C不能返回响应，那么服务B调用服务C的请求就会阻塞，同理服务B阻塞了，服务A也会阻塞崩溃。</p>
+<p>因为这些请求会消耗占用系统的线程、IO等资源，消耗完你这个系统服务器就挂了。这也叫服务雪崩。</p>
+<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/images/microservice/0006.png" alt="Alt text">  </p>
+<blockquote>
+<p>熔断是服务雪崩的一种有效解决方案。指定时间内的请求失败率达到了设定阀值，系统将通过熔断器直接将此请求链路断开。</p>
+</blockquote>
+<blockquote>
+<p>如服务B调用服务C在指定时间窗内，调用的失败率达到了一定值，那Hystrix则会自动将服务B和服务C之间的请求断开，疫苗导致服务雪崩现象。</p>
+</blockquote>
+<p>这里的熔断指Hystrix中的熔断模式，可用@[Hystrix]Command注解来标注某个方法，这样Hystrix就会使用断路器来包装这个方法。每当调用时间超过指定时间时（1000ms),断路器将会中断对这个方法的调用。</p>
+<pre><code>@HystrixCommand(
+commandProperties = &#123;@HystrixProperty(name = &quot;execution.isolation.thread.timeoutInMilliseconds&quot;,value = &quot;1200&quot;)&#125;)
+public List&lt;Xxx&gt; getXxxx() &#123;
+// ...省略代码逻辑
+&#125;
+</code></pre><p>降级是为了更好的用户体验，当一个方法调用发生异常，通过执行另一种代码逻辑来给用户友好回复。这也是Hystrix的后被处理模式。可通过设置fallbackMethod来给一个方法设置备用的代码逻辑。</p>
+<pre><code>// 指定了后备方法调用
+@HystrixCommand(fallbackMethod = &quot;getHystrixNews&quot;)
+@GetMapping(&quot;/get/news&quot;)
+public News getNews(@PathVariable(&quot;id&quot;) int id) &#123;
+  // 调用新闻系统的获取新闻api 代码逻辑省略
+&#125;
+//
+public News getHystrixNews(@PathVariable(&quot;id&quot;) int id) &#123;
+  // 做服务降级
+  // 返回当前人数太多，请稍后查看
+&#125;
+</code></pre></article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="http://lhappygo.github.io">happygo</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="http://lhappygo.github.io/2018/12/08/microservice/">http://lhappygo.github.io/2018/12/08/microservice/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="http://lhappygo.github.io" target="_blank">happygo's blog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/%E5%BE%AE%E6%9C%8D%E5%8A%A1/">微服务</a><a class="post-meta__tags" href="/tags/SpringCloud/">SpringCloud</a></div><div class="post-share"><div class="social-share" data-image="/img/covers/cover-1.jpg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/2018/12/29/Eureka%E9%9B%86%E7%BE%A4%E6%95%B0%E6%8D%AE%E4%B8%80%E8%87%B4%E6%80%A7%E9%97%AE%E9%A2%98/" title="Eureka高可用及数据一致性"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-4.jpg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">Eureka高可用及数据一致性</div></div><div class="info-2"><div class="info-item-1">一致性问题： 服务注册中心不可能是单点的，一定会有一个集群，集群中服务注册信息如何保持一致性呢。 Eureka是弱数据一致性的 两个方面： 什么是弱一致性 zookeeper也可实现数据注册中心，zookeeper是强一致性的。 分布...</div></div></div></a><a class="pagination-related" href="/2018/10/05/synchronized%E5%85%B3%E9%94%AE%E5%AD%97%E7%9A%84%E4%BB%8B%E7%BB%8D/" title="synchronized关键字的介绍"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-8.jpg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">synchronized关键字的介绍</div></div><div class="info-2"><div class="info-item-1">synchronized关键字的介绍 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Java提供了内置锁来支持多线程的同步，JVM根据synchronized关键字来标识同步代码块，当线程进入同步代码块时会自...</div></div></div></a></nav></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/avatar.jpg" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">happygo</div><div class="author-info-description">Everthing will going to be all right.</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">72</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">89</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">50</div></a></div><a id="card-info-btn" href="https://github.com/lhappygo"><i class="fab fa-github"></i><span>关注我</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/lhappygo" target="_blank" title="GitHub"><i class="fab fa-github"></i></a><a class="social-icon" href="https://www.jianshu.com/u/3d0636e2b442" target="_blank" title="简书"><i class="fas fa-book-open"></i></a><a class="social-icon" href="mailto:846402993@qq.com" target="_blank" title="邮箱"><i class="fas fa-envelope"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到 happygo 的博客！这里记录 Java、微服务、数据库与 ERP 学习笔记，内容可在编辑器中维护。</div></div><div class="sticky_layout"><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Synchronized析"/></a><div class="content"><a class="title" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析">Synchronized析</a><time datetime="2026-12-20T05:44:13.000Z" title="发表于 2026-12-20 13:44:13">2026-12-20</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/" title="Redis 分布式锁实现全流程"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-4.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Redis 分布式锁实现全流程"/></a><div class="content"><a class="title" href="/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/" title="Redis 分布式锁实现全流程">Redis 分布式锁实现全流程</a><time datetime="2026-11-20T11:29:30.000Z" title="发表于 2026-11-20 19:29:30">2026-11-20</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/10/17/%E9%87%87%E8%B4%AD%E6%8B%9B%E9%87%87%E6%B5%81%E7%A8%8B%E5%9B%BE/" title="采购招采流程图"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-3.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="采购招采流程图"/></a><div class="content"><a class="title" href="/2026/10/17/%E9%87%87%E8%B4%AD%E6%8B%9B%E9%87%87%E6%B5%81%E7%A8%8B%E5%9B%BE/" title="采购招采流程图">采购招采流程图</a><time datetime="2026-10-17T08:11:04.000Z" title="发表于 2026-10-17 16:11:04">2026-10-17</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/09/26/%E9%9B%86%E5%90%88%E6%A6%82%E8%BF%B0/" title="集合概述"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-8.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="集合概述"/></a><div class="content"><a class="title" href="/2026/09/26/%E9%9B%86%E5%90%88%E6%A6%82%E8%BF%B0/" title="集合概述">集合概述</a><time datetime="2026-09-26T09:13:46.000Z" title="发表于 2026-09-26 17:13:46">2026-09-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/09/26/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F%E6%A6%82%E8%BF%B0/" title="设计模式概述"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="设计模式概述"/></a><div class="content"><a class="title" href="/2026/09/26/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F%E6%A6%82%E8%BF%B0/" title="设计模式概述">设计模式概述</a><time datetime="2026-09-26T09:12:04.000Z" title="发表于 2026-09-26 17:12:04">2026-09-26</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2014 - 2026 By happygo</span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.3"></script><script src="/js/main.js?v=5.7.3"></script><script src="https://cdn.jsdelivr.net/npm/vanilla-lazyload@19.1.3/dist/lazyload.iife.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}<\/body><\/html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners and stale content before re-rendering
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      const oldError = item.querySelector('.mermaid-error')
+      if (oldError) oldError.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (false) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.3"></script></div></div></body></html>

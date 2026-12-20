@@ -1,0 +1,761 @@
+<!DOCTYPE html><html lang="zh-Hans" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>Redis 分布式锁实现全流程 | happygo's blog</title><meta name="author" content="happygo"><meta name="copyright" content="happygo"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="此文“使用 Redis 实现分布式锁”从最小可用版本一路推到生产级方案：互斥、原子解锁、过期时间、看门狗续期、可重入、阻塞等待、主从架构锁丢失、RedLock（红锁）。下面按讲解顺序整理成文字。 目录  开场：一道面试题的连环追问    锁的本质：互斥    最小可用版：SETNX 加锁   3.1 解锁：先判断再释放，用 Lua 保证原子性 3.2 为什么 SETNX 反而不需要放进 Lu">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Redis 分布式锁实现全流程">
+<meta property="og:url" content="http://lhappygo.github.io/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/index.html">
+<meta property="og:site_name" content="happygo&#39;s blog">
+<meta property="og:description" content="此文“使用 Redis 实现分布式锁”从最小可用版本一路推到生产级方案：互斥、原子解锁、过期时间、看门狗续期、可重入、阻塞等待、主从架构锁丢失、RedLock（红锁）。下面按讲解顺序整理成文字。 目录  开场：一道面试题的连环追问    锁的本质：互斥    最小可用版：SETNX 加锁   3.1 解锁：先判断再释放，用 Lua 保证原子性 3.2 为什么 SETNX 反而不需要放进 Lu">
+<meta property="og:locale">
+<meta property="og:image" content="http://lhappygo.github.io/img/covers/cover-4.jpg">
+<meta property="article:published_time" content="2026-11-20T11:29:30.000Z">
+<meta property="article:modified_time" content="2026-12-19T11:52:23.000Z">
+<meta property="article:author" content="happygo">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="Redisson">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="缓存">
+<meta property="article:tag" content="Java">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://lhappygo.github.io/img/covers/cover-4.jpg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Redis 分布式锁实现全流程",
+  "url": "http://lhappygo.github.io/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/",
+  "image": "http://lhappygo.github.io/img/covers/cover-4.jpg",
+  "datePublished": "2026-11-20T11:29:30.000Z",
+  "dateModified": "2026-12-19T11:52:23.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "happygo",
+      "url": "http://lhappygo.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="http://lhappygo.github.io/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.7.3"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        try {
+          const data = { value }
+
+          if (ttl != null) {
+            data.expiry = Date.now() + ttl * 86400000
+          }
+
+          localStorage.setItem(key, JSON.stringify(data))
+        } catch (e) {
+          console.error(e)
+        }
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.xml","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":400,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.1/dist/infinitegrid.min.js',
+    buttonText: '加载更多',
+    errorText: '画廊加载失败'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: true,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'Redis 分布式锁实现全流程',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"><link rel="alternate" href="/atom.xml" title="happygo's blog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/avatar.jpg" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">72</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">89</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">50</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-list"></i><span> 娱乐</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/photos/"><i class="fa-fw fas fa-images"></i><span> 照片</span></a></li><li><a class="site-page child" href="/messageboard/"><i class="fa-fw fas fa-comment-dots"></i><span> 留言板</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fas fa-link"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/img/covers/cover-4.jpg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">happygo's blog</span></a><a class="nav-page-title" href="/"><span class="site-name">Redis 分布式锁实现全流程</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-list"></i><span> 娱乐</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/photos/"><i class="fa-fw fas fa-images"></i><span> 照片</span></a></li><li><a class="site-page child" href="/messageboard/"><i class="fa-fw fas fa-comment-dots"></i><span> 留言板</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fas fa-link"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">Redis 分布式锁实现全流程</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-11-20T11:29:30.000Z" title="发表于 2026-11-20 19:29:30">2026-11-20</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-19T11:52:23.000Z" title="更新于 2026-12-19 19:52:23">2026-12-19</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Redis/">Redis</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><p>   此文“使用 Redis 实现分布式锁”从最小可用版本一路推到生产级方案：互斥、原子解锁、过期时间、看门狗续期、可重入、阻塞等待、主从架构锁丢失、RedLock（红锁）。下面按讲解顺序整理成文字。</p>
+<h2 id="目录"><a href="#目录" class="headerlink" title="目录"></a>目录</h2><ul>
+<li><ol>
+<li>开场：一道面试题的连环追问</li>
+</ol>
+</li>
+<li><ol start="2">
+<li>锁的本质：互斥</li>
+</ol>
+</li>
+<li><ol start="3">
+<li>最小可用版：SETNX 加锁</li>
+</ol>
+<ul>
+<li>3.1 解锁：先判断再释放，用 Lua 保证原子性</li>
+<li>3.2 为什么 SETNX 反而不需要放进 Lua</li>
+<li>3.3 持有者挂了怎么办：加锁同时设过期时间</li>
+<li>3.4 业务没跑完锁先过期：看门狗定时续期</li>
+<li>3.5 看门狗不能比业务活得久：设为守护线程</li>
+</ul>
+</li>
+<li><ol start="4">
+<li>可重入：同一线程能否重复持锁</li>
+</ol>
+<ul>
+<li>4.1 其他锁是怎么做可重入的</li>
+<li>4.2 方案一：Redis Hash 结构 + 重入次数</li>
+<li>4.3 方案二：Redis 存 String，服务内部维护 ConcurrentHashMap</li>
+</ul>
+</li>
+<li><ol start="5">
+<li>阻塞：没抢到锁的线程怎么办</li>
+</ol>
+</li>
+<li><ol start="6">
+<li>主从架构下的锁丢失</li>
+</ol>
+<ul>
+<li>6.1 Redis 的连锁方案：所有主节点都加锁才算成功</li>
+</ul>
+</li>
+<li><ol start="7">
+<li>红锁 RedLock 及其局限</li>
+</ol>
+</li>
+<li><ol start="8">
+<li>面试速记：九个环节一张表</li>
+</ol>
+</li>
+</ul>
+<hr>
+<h2 id="1-开场：一道面试题的连环追问"><a href="#1-开场：一道面试题的连环追问" class="headerlink" title="1. 开场：一道面试题的连环追问"></a>1. 开场：一道面试题的连环追问</h2><p>简历上写着精通 Java、精通 Redis、精通高并发，面试官只问一句：让你设计一个分布式锁，你会怎么做？</p>
+<p>多数人憋半天只能蹦出几个词——setnx、Lua 脚本、看门狗机制。再往下追问就接不住了：看门狗是个什么样的线程？锁的可重入怎么实现？主从架构带来的锁丢失问题怎么解决？最后一个问题，甚至有人反问“锁丢失问题是什么”。</p>
+<p>这三个追问，恰好对应分布式锁从“能用”到“生产可用”的三道坎。</p>
+<h2 id="2-锁的本质：互斥"><a href="#2-锁的本质：互斥" class="headerlink" title="2. 锁的本质：互斥"></a>2. 锁的本质：互斥</h2><p>要实现分布式锁，先回答什么是锁。</p>
+<p>一个线程拿到锁，另一个线程就拿不到，也就不能继续往下走——这就是锁的互斥性。分布式锁的第一目标同样如此：同一时刻只允许一个客户端（线程）持有锁。</p>
+<h2 id="3-最小可用版：SETNX-加锁"><a href="#3-最小可用版：SETNX-加锁" class="headerlink" title="3. 最小可用版：SETNX 加锁"></a>3. 最小可用版：SETNX 加锁</h2><p>在 Redis 里实现互斥，最直接的方式是 SETNX（SET if Not eXists）：key 不存在时写入成功，视为加锁成功；key 已存在则加锁失败。</p>
+<h3 id="3-1-解锁：先判断再释放，用-Lua-保证原子性"><a href="#3-1-解锁：先判断再释放，用-Lua-保证原子性" class="headerlink" title="3.1 解锁：先判断再释放，用 Lua 保证原子性"></a>3.1 解锁：先判断再释放，用 Lua 保证原子性</h3><p>加锁之后要解锁。解锁不能直接 DEL，得先判断这把锁是不是当前线程持有的，避免释放错锁——把别人的锁删掉。判断和释放是两步操作，中间锁可能刚好过期并被其他线程拿走，因此必须保证原子性。做法是把“判断持有者 + 删除”写进一段 Lua 脚本，交给 Redis 单线程一次执行完。</p>
+<h3 id="3-2-为什么-SETNX-反而不需要放进-Lua"><a href="#3-2-为什么-SETNX-反而不需要放进-Lua" class="headerlink" title="3.2 为什么 SETNX 反而不需要放进 Lua"></a>3.2 为什么 SETNX 反而不需要放进 Lua</h3><p>面试常追问：既然原子性要靠 Lua 脚本，为什么加锁的 SETNX 不写进脚本？因为 SETNX 本身就是一条命令，而 Redis 执行命令是单线程的，单条命令天然具备原子性，不需要额外包裹。</p>
+<h3 id="3-3-持有者挂了怎么办：加锁同时设过期时间"><a href="#3-3-持有者挂了怎么办：加锁同时设过期时间" class="headerlink" title="3.3 持有者挂了怎么办：加锁同时设过期时间"></a>3.3 持有者挂了怎么办：加锁同时设过期时间</h3><p>一个线程拿到锁之后挂了，它就永远无法主动释放锁，这把锁会被永久占住。所以加锁时必须同时给锁设置过期时间，即便持有者异常退出，锁也能自动释放。</p>
+<h3 id="3-4-业务没跑完锁先过期：看门狗定时续期"><a href="#3-4-业务没跑完锁先过期：看门狗定时续期" class="headerlink" title="3.4 业务没跑完锁先过期：看门狗定时续期"></a>3.4 业务没跑完锁先过期：看门狗定时续期</h3><p>过期时间又带来新问题：业务还没执行完，锁先超时自动释放了，别的线程就能拿到锁，互斥被破坏。</p>
+<p>解法是加一个看门狗线程，定时给锁续期，保证锁不会在业务执行期间自动释放。</p>
+<h3 id="3-5-看门狗不能比业务活得久：设为守护线程"><a href="#3-5-看门狗不能比业务活得久：设为守护线程" class="headerlink" title="3.5 看门狗不能比业务活得久：设为守护线程"></a>3.5 看门狗不能比业务活得久：设为守护线程</h3><p>那如果业务线程挂了，看门狗还在一直续期，锁不就又永远释放不掉了吗？</p>
+<p>所以要把看门狗设置为守护线程（daemon）。守护线程的生命周期依附于业务线程，业务线程结束，JVM 会自动终止它——要守护的人都挂了，它自己的存在也就没有意义了。</p>
+<h2 id="4-可重入：同一线程能否重复持锁"><a href="#4-可重入：同一线程能否重复持锁" class="headerlink" title="4. 可重入：同一线程能否重复持锁"></a>4. 可重入：同一线程能否重复持锁</h2><p>下一个追问是可重入。</p>
+<p>开发中写递归、写方法嵌套调用很常见：递归方法里获取锁，会让同一线程重复获取同一把锁；方法 A 拿到锁后调用方法 B，而 B 也要拿同一把锁，同样是同一线程多次获取同一把锁。能被同一线程重复获取的锁，就叫可重入锁。</p>
+<p>如果把锁设计成不可重入，同一线程第二次获取就会失败，甚至一直阻塞下去，形成自己把自己死锁的局面。</p>
+<h3 id="4-1-其他锁是怎么做可重入的"><a href="#4-1-其他锁是怎么做可重入的" class="headerlink" title="4.1 其他锁是怎么做可重入的"></a>4.1 其他锁是怎么做可重入的</h3><p>synchronized 给每个对象关联一个监视器（monitor），监视器里有一个锁计数器字段：重入一次加一，释放一次减一，减到零锁才真正释放完毕。</p>
+<p>ReentrantLock 基于 AQS 实现，AQS 里有一个 state 字段，同样充当锁计数器：重入加一，释放减一。</p>
+<h3 id="4-2-方案一：Redis-Hash-结构-重入次数"><a href="#4-2-方案一：Redis-Hash-结构-重入次数" class="headerlink" title="4.2 方案一：Redis Hash 结构 + 重入次数"></a>4.2 方案一：Redis Hash 结构 + 重入次数</h3><p>思路完全一致，分布式锁也要有一个“锁计数器”，只是计数器放在 Redis 里。</p>
+<ul>
+<li>key：要锁的对象</li>
+<li>field：线程 id + UUID</li>
+<li>value：重入次数</li>
+</ul>
+<p>重入一次 value 加一，释放一次减一，减到零才真正删除 key。这正是 Redisson 的实现方式——用 Hash 结构、用 hsetnx 写入，而不是 setnx。所以“Redisson 底层就是 setnx”这个说法是错的。</p>
+<p>为什么 field 要拼接 UUID？因为集群环境下不同节点上的线程 id 可能重复，只靠线程 id 无法唯一标识持有者，必须拼上 UUID 才能保证唯一性。</p>
+<h3 id="4-3-方案二：Redis-存-String，服务内部维护-ConcurrentHashMap"><a href="#4-3-方案二：Redis-存-String，服务内部维护-ConcurrentHashMap" class="headerlink" title="4.3 方案二：Redis 存 String，服务内部维护 ConcurrentHashMap"></a>4.3 方案二：Redis 存 String，服务内部维护 ConcurrentHashMap</h3><p>有些公司仍用 Redis 的 String 结构加锁，但在服务内部维护一个 ConcurrentHashMap，map 里的 value 充当锁计数器，重入一次加一次。两种方案都能实现可重入，区别只在于计数器放在 Redis 还是放在本地内存。</p>
+<h2 id="5-阻塞：没抢到锁的线程怎么办"><a href="#5-阻塞：没抢到锁的线程怎么办" class="headerlink" title="5. 阻塞：没抢到锁的线程怎么办"></a>5. 阻塞：没抢到锁的线程怎么办</h2><p>第三个细节：没抢到锁的线程不该直接失败返回，而是等待一会儿再重新抢锁，这就是阻塞锁。</p>
+<p>ReentrantLock 的做法是让没抢到锁的线程自旋，不断尝试获取，一旦锁被释放就能拿到并执行任务。</p>
+<p>分布式锁同样可以这样自旋重试，有些公司内部就是这么实现的。Redisson 走的是另一条路，利用 Redis 的发布订阅机制：</p>
+<ol>
+<li>没抢到锁的线程订阅一个频道，然后阻塞等待。</li>
+<li>抢到锁的线程执行完任务后发布一条消息。</li>
+<li>之前订阅的线程收到消息被唤醒，重新抢锁。</li>
+<li>仍没抢到的继续订阅，等待下一次发布。</li>
+</ol>
+<p>整个过程中用超时时间兜底，避免抢不到锁却无限等待。</p>
+<h2 id="6-主从架构下的锁丢失"><a href="#6-主从架构下的锁丢失" class="headerlink" title="6. 主从架构下的锁丢失"></a>6. 主从架构下的锁丢失</h2><p>可重入、阻塞都实现了，就万无一失了吗？还没有，架构层面还有一个坑。</p>
+<p>Redis 常见部署是一主多从。客户端 SETNX 写入主节点成功，主节点还没来得及把数据同步到从节点就宕机了，集群重新选主，某个从节点被提升为新的主节点。此时新主节点上根本没有这把锁的数据，其他线程照样能加锁成功——同一时刻两个客户端同时持锁，互斥性被破坏。</p>
+<p>这就是主从架构带来的锁丢失问题。</p>
+<h3 id="6-1-Redis-的连锁方案：所有主节点都加锁才算成功"><a href="#6-1-Redis-的连锁方案：所有主节点都加锁才算成功" class="headerlink" title="6.1 Redis 的连锁方案：所有主节点都加锁才算成功"></a>6.1 Redis 的连锁方案：所有主节点都加锁才算成功</h3><p>Redis 有一层应对机制，要求部署多个主节点（多主或多主多从），每次加锁必须给所有主节点都加上锁，全部成功才算加锁成功。这样即使某个主节点没来得及同步就宕机，其他主节点上仍有锁数据，新来的线程无法在所有主节点上加锁成功，就只能加锁失败。</p>
+<p>代价也很明显：只要一个主节点网络延迟大、加锁很慢，或者某个主节点挂了，整体加锁就会失败，失败概率很高；失败之后还要回滚其他节点上已加上的锁，性能很差。</p>
+<h2 id="7-红锁-RedLock-及其局限"><a href="#7-红锁-RedLock-及其局限" class="headerlink" title="7. 红锁 RedLock 及其局限"></a>7. 红锁 RedLock 及其局限</h2><p>于是官方又提出红锁（RedLock）：同样要求部署多个主节点，但只需要半数以上节点加锁成功，就算加锁成功。</p>
+<p>为什么是半数以上？如果你了解过分布式一致性算法，就能明白这里的多数派原理：当某个客户端在超过半数的节点上加锁成功，其他客户端就不可能同时在超过半数的节点上加锁成功，两组集合必然有交集，互斥性因此成立。</p>
+<p>RedLock 对加锁时间还有严格要求：某个节点在规定时间内加不上锁就不再等它。反正只要半数以上成功就够，放弃一两个比较慢的节点是无所谓的，这样也不会被单个慢节点拖死整体流程。</p>
+<p>那这样就完全没有问题了吗？仍然不是。</p>
+<ul>
+<li>RedLock 对时间的要求很严格，但不同节点的系统时钟可能出现不一致，所以依然可能出错。</li>
+<li>Java 有 GC，GC 会暂停线程（STW），导致看门狗无法按时给锁续期，锁在业务执行期间就过期了。</li>
+<li>红锁要求部署多个 Redis 主节点，运维复杂，多主节点之间的数据一致性也要额外保证。</li>
+</ul>
+<p>所以红锁在实际生产中并不常用。大多数公司要么自己手写一个简单的分布式锁，要么直接使用 Redisson。</p>
+<p>把“互斥 → 原子解锁 → 过期与续期 → 可重入 → 阻塞 → 主从丢锁 → 红锁的局限”这条链路完整讲清楚，才算真正理解了分布式锁。</p>
+<h2 id="8-面试速记：九个环节一张表"><a href="#8-面试速记：九个环节一张表" class="headerlink" title="8. 面试速记：九个环节一张表"></a>8. 面试速记：九个环节一张表</h2><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>要解决的问题</th>
+<th>常见做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>加锁</td>
+<td>同一时刻只允许一个线程持锁</td>
+<td>SETNX（SET if Not eXists）</td>
+</tr>
+<tr>
+<td>解锁</td>
+<td>不能释放别人的锁，判断与删除要原子</td>
+<td>判断持有者 + 删除，写进 Lua 脚本</td>
+</tr>
+<tr>
+<td>过期时间</td>
+<td>持有者宕机后锁能自动释放</td>
+<td>加锁时一并设置过期时间</td>
+</tr>
+<tr>
+<td>锁续期</td>
+<td>业务没执行完、锁先到期</td>
+<td>看门狗线程定时续期</td>
+</tr>
+<tr>
+<td>看门狗生命周期</td>
+<td>业务线程已死，续期必须停止</td>
+<td>设为守护线程（daemon），随业务线程终止</td>
+</tr>
+<tr>
+<td>可重入</td>
+<td>同一线程重复获取同一把锁</td>
+<td>Hash 结构，field = 线程 id + UUID，value = 重入次数（hsetnx）；或本地 ConcurrentHashMap 计数</td>
+</tr>
+<tr>
+<td>阻塞</td>
+<td>没抢到锁不应直接失败</td>
+<td>自旋重试；Redisson 用发布订阅唤醒，配超时兜底</td>
+</tr>
+<tr>
+<td>主从丢锁</td>
+<td>主节点未同步就宕机，新主无锁数据</td>
+<td>多主部署，所有主节点都加锁成功才算成功</td>
+</tr>
+<tr>
+<td>红锁 RedLock</td>
+<td>全主节点加锁失败率高、回滚成本大</td>
+<td>半数以上节点成功即成功；仍有系统时钟不一致、GC 暂停导致续期失效、运维复杂等问题</td>
+</tr>
+</tbody>
+</table>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="http://lhappygo.github.io">happygo</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="http://lhappygo.github.io/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/">http://lhappygo.github.io/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="http://lhappygo.github.io" target="_blank">happygo's blog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/JVM/">JVM</a><a class="post-meta__tags" href="/tags/Redisson/">Redisson</a><a class="post-meta__tags" href="/tags/Redis/">Redis</a><a class="post-meta__tags" href="/tags/%E7%BC%93%E5%AD%98/">缓存</a><a class="post-meta__tags" href="/tags/Java/">Java</a></div><div class="post-share"><div class="social-share" data-image="/img/covers/cover-4.jpg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">Synchronized析</div></div><div class="info-2"><div class="info-item-1">synchronized关键词锁升级 偏向锁 轻量级锁 重量级锁 可见性 有序性 原子性 内存屏障 自旋 锁监视器 线程阻塞 线程唤醒 锁池 等待池 重入计数器 操作系统 CPU缓存 用户态 内核态 多线程并发 全文摘要synchro...</div></div></div></a><a class="pagination-related" href="/2026/10/17/%E9%87%87%E8%B4%AD%E6%8B%9B%E9%87%87%E6%B5%81%E7%A8%8B%E5%9B%BE/" title="采购招采流程图"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-3.jpg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">采购招采流程图</div></div><div class="info-2"><div class="info-item-1">采购招采流程图</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-20</div><div class="info-item-2">Synchronized析</div></div><div class="info-2"><div class="info-item-1">synchronized关键词锁升级 偏向锁 轻量级锁 重量级锁 可见性 有序性 原子性 内存屏障 自旋 锁监视器 线程阻塞 线程唤醒 锁池 等待池 重入计数器 操作系统 CPU缓存 用户态 内核态 多线程并发 全文摘要synchro...</div></div></div></a><a class="pagination-related" href="/2022/06/27/Redis%E9%AB%98%E5%8F%AF%E7%94%A8%E6%9E%B6%E6%9E%84%E8%A7%A3%E6%9E%90/" title="Redis高可用架构解析"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-8.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2022-06-27</div><div class="info-item-2">Redis高可用架构解析</div></div><div class="info-2"><div class="info-item-1">Redis 高可用架构最常用、最成熟的方式是 哨兵模式（Sentinel）。它是在主从复制基础上发展而来，专门为了解决主节点故障自动切换问题的官方解决方案。 以下是对哨兵模式的详细解读： 一、 基础：主从复制（Replication）...</div></div></div></a><a class="pagination-related" href="/2018/04/21/JVM%E7%AE%80%E7%95%A5%E6%B1%87%E6%80%BB_01/" title="JVM简略汇总"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2018-04-21</div><div class="info-item-2">JVM简略汇总</div></div><div class="info-2"><div class="info-item-1">jvm java代码的执行 代码编译为class javac 装载class classloader 执行class 解释执行 client complier 编译执行 client complier JVM内存区域 程序计数器（线程...</div></div></div></a><a class="pagination-related" href="/2016/07/02/jvm%E7%B2%BE%E7%AE%80%E7%9F%A5%E8%AF%86%E7%82%B9(%E4%B8%80)/" title="JVM精简知识点(一)"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-2.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2016-07-02</div><div class="info-item-2">JVM精简知识点(一)</div></div><div class="info-2"><div class="info-item-1">java的垃圾回收是不需要程序员进行手动控制的，而是由JVM去完成。以下是JVM进行垃圾回收的 各种算法。 1.如何确定某对象是垃圾 * 引用计数算法：java中，引用和对象是有关联的。操作对象必须用引用进行，所以 通过引用计数来判断...</div></div></div></a><a class="pagination-related" href="/2022/07/21/Redisson%E7%9C%8B%E9%97%A8%E7%8B%97%E6%9C%BA%E5%88%B6/" title="Redisson看门狗机制"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-4.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2022-07-21</div><div class="info-item-2">Redisson看门狗机制</div></div><div class="info-2"><div class="info-item-1">看门狗（Watchdog）机制是 Redisson 为分布式锁提供的一种自动续期功能。它能够在客户端持有锁期间，自动延长分布式锁的有效期，以防止因任务执行时间过长、而导致锁提前过期被其他客户端获取，从而破坏分布式锁的互斥性。看门狗机制...</div></div></div></a><a class="pagination-related" href="/2026/09/26/%E6%9C%AC%E5%9C%B0%E9%94%81%E5%88%B0%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E6%BC%94%E8%BF%9BRedisson/" title="本地锁到分布式锁演进Redisson"><img class="cover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-6.jpg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-09-26</div><div class="info-item-2">本地锁到分布式锁演进Redisson</div></div><div class="info-2"><div class="info-item-1">本地锁到分布式锁演进Redisson</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/avatar.jpg" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">happygo</div><div class="author-info-description">Everthing will going to be all right.</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">72</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">89</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">50</div></a></div><a id="card-info-btn" href="https://github.com/lhappygo"><i class="fab fa-github"></i><span>关注我</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/lhappygo" target="_blank" title="GitHub"><i class="fab fa-github"></i></a><a class="social-icon" href="https://www.jianshu.com/u/3d0636e2b442" target="_blank" title="简书"><i class="fas fa-book-open"></i></a><a class="social-icon" href="mailto:846402993@qq.com" target="_blank" title="邮箱"><i class="fas fa-envelope"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到 happygo 的博客！这里记录 Java、微服务、数据库与 ERP 学习笔记，内容可在编辑器中维护。</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%9B%AE%E5%BD%95"><span class="toc-number">1.</span> <span class="toc-text">目录</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#1-%E5%BC%80%E5%9C%BA%EF%BC%9A%E4%B8%80%E9%81%93%E9%9D%A2%E8%AF%95%E9%A2%98%E7%9A%84%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE"><span class="toc-number">2.</span> <span class="toc-text">1. 开场：一道面试题的连环追问</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#2-%E9%94%81%E7%9A%84%E6%9C%AC%E8%B4%A8%EF%BC%9A%E4%BA%92%E6%96%A5"><span class="toc-number">3.</span> <span class="toc-text">2. 锁的本质：互斥</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#3-%E6%9C%80%E5%B0%8F%E5%8F%AF%E7%94%A8%E7%89%88%EF%BC%9ASETNX-%E5%8A%A0%E9%94%81"><span class="toc-number">4.</span> <span class="toc-text">3. 最小可用版：SETNX 加锁</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E8%A7%A3%E9%94%81%EF%BC%9A%E5%85%88%E5%88%A4%E6%96%AD%E5%86%8D%E9%87%8A%E6%94%BE%EF%BC%8C%E7%94%A8-Lua-%E4%BF%9D%E8%AF%81%E5%8E%9F%E5%AD%90%E6%80%A7"><span class="toc-number">4.1.</span> <span class="toc-text">3.1 解锁：先判断再释放，用 Lua 保证原子性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E4%B8%BA%E4%BB%80%E4%B9%88-SETNX-%E5%8F%8D%E8%80%8C%E4%B8%8D%E9%9C%80%E8%A6%81%E6%94%BE%E8%BF%9B-Lua"><span class="toc-number">4.2.</span> <span class="toc-text">3.2 为什么 SETNX 反而不需要放进 Lua</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E6%8C%81%E6%9C%89%E8%80%85%E6%8C%82%E4%BA%86%E6%80%8E%E4%B9%88%E5%8A%9E%EF%BC%9A%E5%8A%A0%E9%94%81%E5%90%8C%E6%97%B6%E8%AE%BE%E8%BF%87%E6%9C%9F%E6%97%B6%E9%97%B4"><span class="toc-number">4.3.</span> <span class="toc-text">3.3 持有者挂了怎么办：加锁同时设过期时间</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-4-%E4%B8%9A%E5%8A%A1%E6%B2%A1%E8%B7%91%E5%AE%8C%E9%94%81%E5%85%88%E8%BF%87%E6%9C%9F%EF%BC%9A%E7%9C%8B%E9%97%A8%E7%8B%97%E5%AE%9A%E6%97%B6%E7%BB%AD%E6%9C%9F"><span class="toc-number">4.4.</span> <span class="toc-text">3.4 业务没跑完锁先过期：看门狗定时续期</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-5-%E7%9C%8B%E9%97%A8%E7%8B%97%E4%B8%8D%E8%83%BD%E6%AF%94%E4%B8%9A%E5%8A%A1%E6%B4%BB%E5%BE%97%E4%B9%85%EF%BC%9A%E8%AE%BE%E4%B8%BA%E5%AE%88%E6%8A%A4%E7%BA%BF%E7%A8%8B"><span class="toc-number">4.5.</span> <span class="toc-text">3.5 看门狗不能比业务活得久：设为守护线程</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#4-%E5%8F%AF%E9%87%8D%E5%85%A5%EF%BC%9A%E5%90%8C%E4%B8%80%E7%BA%BF%E7%A8%8B%E8%83%BD%E5%90%A6%E9%87%8D%E5%A4%8D%E6%8C%81%E9%94%81"><span class="toc-number">5.</span> <span class="toc-text">4. 可重入：同一线程能否重复持锁</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E5%85%B6%E4%BB%96%E9%94%81%E6%98%AF%E6%80%8E%E4%B9%88%E5%81%9A%E5%8F%AF%E9%87%8D%E5%85%A5%E7%9A%84"><span class="toc-number">5.1.</span> <span class="toc-text">4.1 其他锁是怎么做可重入的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E6%96%B9%E6%A1%88%E4%B8%80%EF%BC%9ARedis-Hash-%E7%BB%93%E6%9E%84-%E9%87%8D%E5%85%A5%E6%AC%A1%E6%95%B0"><span class="toc-number">5.2.</span> <span class="toc-text">4.2 方案一：Redis Hash 结构 + 重入次数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-%E6%96%B9%E6%A1%88%E4%BA%8C%EF%BC%9ARedis-%E5%AD%98-String%EF%BC%8C%E6%9C%8D%E5%8A%A1%E5%86%85%E9%83%A8%E7%BB%B4%E6%8A%A4-ConcurrentHashMap"><span class="toc-number">5.3.</span> <span class="toc-text">4.3 方案二：Redis 存 String，服务内部维护 ConcurrentHashMap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#5-%E9%98%BB%E5%A1%9E%EF%BC%9A%E6%B2%A1%E6%8A%A2%E5%88%B0%E9%94%81%E7%9A%84%E7%BA%BF%E7%A8%8B%E6%80%8E%E4%B9%88%E5%8A%9E"><span class="toc-number">6.</span> <span class="toc-text">5. 阻塞：没抢到锁的线程怎么办</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#6-%E4%B8%BB%E4%BB%8E%E6%9E%B6%E6%9E%84%E4%B8%8B%E7%9A%84%E9%94%81%E4%B8%A2%E5%A4%B1"><span class="toc-number">7.</span> <span class="toc-text">6. 主从架构下的锁丢失</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-Redis-%E7%9A%84%E8%BF%9E%E9%94%81%E6%96%B9%E6%A1%88%EF%BC%9A%E6%89%80%E6%9C%89%E4%B8%BB%E8%8A%82%E7%82%B9%E9%83%BD%E5%8A%A0%E9%94%81%E6%89%8D%E7%AE%97%E6%88%90%E5%8A%9F"><span class="toc-number">7.1.</span> <span class="toc-text">6.1 Redis 的连锁方案：所有主节点都加锁才算成功</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#7-%E7%BA%A2%E9%94%81-RedLock-%E5%8F%8A%E5%85%B6%E5%B1%80%E9%99%90"><span class="toc-number">8.</span> <span class="toc-text">7. 红锁 RedLock 及其局限</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#8-%E9%9D%A2%E8%AF%95%E9%80%9F%E8%AE%B0%EF%BC%9A%E4%B9%9D%E4%B8%AA%E7%8E%AF%E8%8A%82%E4%B8%80%E5%BC%A0%E8%A1%A8"><span class="toc-number">9.</span> <span class="toc-text">8. 面试速记：九个环节一张表</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Synchronized析"/></a><div class="content"><a class="title" href="/2026/12/20/Synchronized%E6%9E%90/" title="Synchronized析">Synchronized析</a><time datetime="2026-12-20T05:44:13.000Z" title="发表于 2026-12-20 13:44:13">2026-12-20</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/" title="Redis 分布式锁实现全流程"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-4.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Redis 分布式锁实现全流程"/></a><div class="content"><a class="title" href="/2026/11/20/Redis%20%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E5%AE%9E%E7%8E%B0%E5%85%A8%E6%B5%81%E7%A8%8B/" title="Redis 分布式锁实现全流程">Redis 分布式锁实现全流程</a><time datetime="2026-11-20T11:29:30.000Z" title="发表于 2026-11-20 19:29:30">2026-11-20</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/10/17/%E9%87%87%E8%B4%AD%E6%8B%9B%E9%87%87%E6%B5%81%E7%A8%8B%E5%9B%BE/" title="采购招采流程图"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-3.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="采购招采流程图"/></a><div class="content"><a class="title" href="/2026/10/17/%E9%87%87%E8%B4%AD%E6%8B%9B%E9%87%87%E6%B5%81%E7%A8%8B%E5%9B%BE/" title="采购招采流程图">采购招采流程图</a><time datetime="2026-10-17T08:11:04.000Z" title="发表于 2026-10-17 16:11:04">2026-10-17</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/09/26/%E9%9B%86%E5%90%88%E6%A6%82%E8%BF%B0/" title="集合概述"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-8.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="集合概述"/></a><div class="content"><a class="title" href="/2026/09/26/%E9%9B%86%E5%90%88%E6%A6%82%E8%BF%B0/" title="集合概述">集合概述</a><time datetime="2026-09-26T09:13:46.000Z" title="发表于 2026-09-26 17:13:46">2026-09-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/2026/09/26/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F%E6%A6%82%E8%BF%B0/" title="设计模式概述"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-lazy-src="/img/covers/cover-7.jpg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="设计模式概述"/></a><div class="content"><a class="title" href="/2026/09/26/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F%E6%A6%82%E8%BF%B0/" title="设计模式概述">设计模式概述</a><time datetime="2026-09-26T09:12:04.000Z" title="发表于 2026-09-26 17:12:04">2026-09-26</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2014 - 2026 By happygo</span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.3"></script><script src="/js/main.js?v=5.7.3"></script><script src="https://cdn.jsdelivr.net/npm/vanilla-lazyload@19.1.3/dist/lazyload.iife.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}<\/body><\/html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners and stale content before re-rendering
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      const oldError = item.querySelector('.mermaid-error')
+      if (oldError) oldError.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (false) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.3"></script></div></div></body></html>
